@@ -1,0 +1,17 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments
+mlopsenv/
+venv/
+.env
+
+# MLflow temporary run artifacts
+mlruns/
+
+# Generated files
+data/processed/
+*.log
