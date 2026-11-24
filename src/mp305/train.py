@@ -5,6 +5,7 @@ import pandas as pd
 import mlflow
 import mlflow.sklearn
 
+from mlflow.tracking import MlflowClient
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
@@ -34,7 +35,6 @@ EXPERIMENT_NAME = params["mlflow"]["experiment_name"]
 # Load cleaned dataset
 df = pd.read_csv(CLEANED_PATH)
 
-# Features allowed by the problem statement
 numeric_features = [
     "loom_age_yr",
     "thread_count",
@@ -132,18 +132,13 @@ for model_name, model in models.items():
 
         mae = mean_absolute_error(y_test, predictions)
 
-        # Log parameters
         mlflow.log_param("model_name", model_name)
         mlflow.log_param("test_size", TEST_SIZE)
         mlflow.log_param("random_state", RANDOM_STATE)
-
-        # Log required data hash
         mlflow.log_param("data_sha256", data_hash)
 
-        # Log evaluation metric
         mlflow.log_metric("mae", mae)
 
-        # Log trained model
         mlflow.sklearn.log_model(
             sk_model=pipeline,
             name="model",
@@ -167,6 +162,38 @@ results_df = pd.DataFrame(results).sort_values("mae")
 print("\nMODEL COMPARISON")
 print(results_df.to_string(index=False))
 
-print("\nMLflow tracking completed.")
-print(f"Experiment: {EXPERIMENT_NAME}")
-print(f"Tracking database: mlflow.db")
+
+# Register the best model
+best_model = results_df.iloc[0]
+
+best_run_id = best_model["run_id"]
+best_mae = best_model["mae"]
+
+model_name = "MP305-Power-Loom"
+model_uri = f"runs:/{best_run_id}/model"
+
+print("\nRegistering best model...")
+
+registered_model = mlflow.register_model(
+    model_uri=model_uri,
+    name=model_name
+)
+
+# Assign champion alias
+client = MlflowClient()
+
+client.set_registered_model_alias(
+    name=model_name,
+    alias="champion",
+    version=registered_model.version
+)
+
+print("\nMODEL REGISTRATION COMPLETED")
+print(f"Best model: {best_model['model']}")
+print(f"Best MAE: {best_mae:.4f}")
+print(f"Best Run ID: {best_run_id}")
+print(f"Registered Model: {model_name}")
+print(f"Champion Version: {registered_model.version}")
+
+print(f"\nExperiment: {EXPERIMENT_NAME}")
+print("Tracking database: mlflow.db")

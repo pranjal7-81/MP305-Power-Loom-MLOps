@@ -16,6 +16,7 @@ def clean_data(df):
 
     # 2. Correct target values typed 10 times too large
     typo_mask = df["metres_per_shift"] > 200
+    df["metres_per_shift"] = df["metres_per_shift"].astype(float)
     df.loc[typo_mask, "metres_per_shift"] /= 10
 
     # 3. Handle stuck sensor readings
