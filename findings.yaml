@@ -1,0 +1,75 @@
+project:
+  course: SCSE3040
+  group: G097
+  problem: MP305
+  target: metres_per_shift
+
+data_issues:
+  - issue: Target outliers / decimal or typo spikes in metres_per_shift
+    affected_columns: [metres_per_shift]
+    details: Extreme target values up to 666.0 (e.g., R00470=666.0, R00862=621.0, R00160=605.0, R00370=546.0) distort training error and baselines.
+    handling: Filter extreme target outliers during training preprocessing.
+
+  - issue: Post-shift / folding column not available at prediction time
+    affected_columns: [metres_checked_at_folding]
+    details: Present in train.csv and later.csv but absent from holdout_features.csv and online inference payloads.
+    handling: Exclude post-shift / non-holdout columns from model features and /predict schema.
+
+  - issue: Duplicate rows in raw training data
+    affected_columns: [record_id, date, loom_age_yr, thread_count, power_cuts_min, weaver_exp_yr, humidity_pct, shift_hours, fabric, shed, metres_per_shift]
+    details: Raw train.csv contains duplicate records that inflate sample weight if left un-deduplicated.
+    handling: Drop duplicate rows in preprocessing before model training.
+
+  - issue: Missing values in raw training dataset
+    affected_columns: [loom_age_yr, thread_count, power_cuts_min, weaver_exp_yr, humidity_pct, shift_hours, fabric, shed, metres_per_shift]
+    details: Missing entries across features and target require imputation or row filtering so pipelines do not fail.
+    handling: Impute/clean missing values cleanly in preprocessing pipeline.
+
+  - issue: Inconsistent string casing or whitespace in categorical fields
+    affected_columns: [fabric, shed]
+    details: Categorical strings (fabric values cotton, polyester, silk; shed values Shed 1, Shed 2, Shed 3) need normalized whitespace/casing.
+    handling: Strip whitespace and normalize casing consistently in preprocessing and /predict.
+
+  - issue: Consecutive / repeating sensor & operational readings across chronological entries
+    affected_columns: [loom_age_yr, thread_count, power_cuts_min, weaver_exp_yr, humidity_pct, shift_hours]
+    details: Chronologically ordered records show multi-row identical runs (e.g., weaver_exp_yr runs of count 4 and 3, shift_hours runs of count 3).
+    handling: Document as operational/sensor stability and verify feature distributions rather than blindly dropping valid shifts.
+
+  - issue: Out-of-range operational inputs during inference
+    affected_columns: [loom_age_yr, shift_hours, humidity_pct, thread_count]
+    details: Unvalidated API inputs such as loom_age_yr > 55 or shift_hours < 3 can produce invalid predictions.
+    handling: Enforce Pydantic Field bounds in POST /predict returning HTTP 422 on invalid payloads.
+
+mlflow_summary:
+  tracking_uri: sqlite:///mlflow.db
+  experiment_name: MP305-Power-Loom
+  registered_model_name: MP305-Power-Loom
+  alias: champion
+
+drift_analysis:
+  reference_dataset: data/train.csv (cleaned)
+  comparison_dataset: data/later.csv
+  bins: 10
+  psi:
+    loom_age_yr: 5.569063
+    thread_count: 0.354488
+    weaver_exp_yr: 0.067806
+    power_cuts_min: 0.043326
+    humidity_pct: 0.035936
+    shift_hours: 0.022654
+  most_drifted_feature: loom_age_yr
+  v1_mae_by_shed_on_later:
+    Shed 1: 8.49
+    Shed 3: 5.3996
+    Shed 2: 3.9739
+  worst_performing_shed: Shed 1
+
+retraining_and_promotion:
+  split_strategy: Sort later.csv by date; train v2 on cleaned train.csv + first 70% of later.csv; evaluate on last 30% of later.csv
+  later_30_mae_v1: 6.1509
+  later_30_mae_v2: 6.6113
+  relative_mae_improvement: -0.074848
+  promotion_threshold: 0.08
+  decision: keep
+  holdout_predictions_path: predictions/holdout_predictions.csv
+  holdout_prediction_rows: 250
